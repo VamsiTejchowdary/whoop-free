@@ -1,83 +1,157 @@
 <!doctype html>
 <html lang="en"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>WhoopFree — your strap, your data</title>
-<meta name="description" content="Personal prototype: stream Whoop 4.0 heart rate over Web Bluetooth, compute HRV, recovery, strain and sleep approximations. No subscription.">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>WhoopFree v2 — your strap, your data, every metric</title>
+<meta name="description" content="Personal Whoop 4.0 prototype: live HR/HRV over Web Bluetooth, custom-protocol history sync, recovery/strain/sleep/healthspan approximations. No subscription.">
+<meta name="theme-color" content="#07090f">
 <link rel="stylesheet" href="styles.css">
 <link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 </head><body>
 <header class="top">
-  <div class="logo">⬢ Whoop<span>Free</span></div>
-  <div class="pill" id="connPill"><i class="dot"></i><span id="connText">Not connected</span></div>
+  <div class="logo">⬢ Whoop<span>Free</span> <small>v2</small></div>
+  <div class="pill"><i class="dot" id="dot"></i><span id="connText">Not connected</span></div>
 </header>
-
 <main class="wrap">
   <section class="hero">
     <div class="badge">PERSONAL PROTOTYPE · NO SUBSCRIPTION · ONLY YOUR STRAP TALKS</div>
-    <h1>Your strap.<br><em>Your data.</em><br>Free forever.</h1>
-    <p>Connect your Whoop 4.0 over Bluetooth in Chrome, stream live heart rate + RR intervals, and get HRV, recovery, strain and sleep <b>approximations</b> — computed on this device, stored in this browser.</p>
+    <h1>Your strap.<br><em>Your data.</em><br>Every metric.</h1>
+    <p>Live HR + HRV over Bluetooth, experimental custom-protocol history sync (~14 days on strap), and transparent Recovery / Strain / Sleep / Healthspan <b>approximations</b> — computed on this device. Every number is labelled <b>live</b>, <b>estimated</b>, <b>manual</b> or <b>needs sync</b>. Nothing is faked.</p>
     <div class="actions">
       <button id="connectBtn" class="primary">⌁ Connect Whoop 4.0</button>
       <button id="demoBtn" class="ghost">▶ Demo mode</button>
       <button id="disconnectBtn" class="ghost" disabled>Disconnect</button>
     </div>
+    <div class="actions">
+      <button id="syncBtn" class="ghost small" disabled>⬇ Sync history (custom protocol, experimental)</button>
+      <button id="clockBtn" class="ghost small" disabled>🕐 Fix strap clock (SET_CLOCK)</button>
+      <button id="installBtn" class="ghost small" hidden>📱 Install app</button>
+    </div>
     <p class="hint" id="supportHint"></p>
+    <p class="hint" id="protoStatus">Custom protocol: not attempted yet. Standard HR connects first; custom service is tried automatically after.</p>
   </section>
 
   <section class="grid rings">
-    <article class="card ring-card"><div class="ring" id="ringRecovery" style="--p:0;--c:#2ee66b"><b id="recoveryVal">--</b><small>%</small></div><h3>Recovery</h3><p id="recoveryNote">HRV + resting HR vs your baseline</p></article>
-    <article class="card ring-card"><div class="ring" id="ringStrain" style="--p:0;--c:#3aa0ff"><b id="strainVal">--</b><small>/21</small></div><h3>Strain</h3><p id="strainNote">HR-zone load this session</p></article>
-    <article class="card ring-card"><div class="ring" id="ringSleep" style="--p:0;--c:#b18cff"><b id="sleepVal">--</b><small>%</small></div><h3>Sleep</h3><p id="sleepNote">Log last night below</p></article>
+    <article class="card ring-card"><div class="ring" id="ringRecovery" style="--p:0;--c:#2ee66b"><b id="recoveryVal">--</b><small>%</small></div><h3>Recovery <span class="tag est">estimated</span></h3><p id="recoveryNote">HRV + RHR + sleep + resp/temp/SpO₂ vs baseline</p></article>
+    <article class="card ring-card"><div class="ring" id="ringStrain" style="--p:0;--c:#3aa0ff"><b id="strainVal">--</b><small>/21</small></div><h3>Day Strain <span class="tag est">estimated</span></h3><p id="strainNote">HR-zone load, log scale 0–21</p></article>
+    <article class="card ring-card"><div class="ring" id="ringSleep" style="--p:0;--c:#b18cff"><b id="sleepVal">--</b><small>%</small></div><h3>Sleep Performance <span class="tag est">estimated</span></h3><p id="sleepNote">Sufficiency + consistency + efficiency</p></article>
     <article class="card live">
-      <div class="live-head"><span>❤️ LIVE HEART RATE</span><span id="battery">🔋 --</span></div>
-      <div class="bpm"><b id="bpm">--</b><span>bpm</span></div>
-      <canvas id="chart" width="640" height="140"></canvas>
+      <div class="live-head"><span>❤️ LIVE HEART RATE <span class="tag live-tag">live</span></span><span id="battery">🔋 --</span></div>
+      <div class="bpm"><b id="bpm">--</b><span>bpm</span><span class="rr-note" id="rrNote">RR intervals: none yet — HRV needs them</span></div>
+      <canvas id="chart" width="900" height="140"></canvas>
       <div class="stats">
-        <div><small>HRV RMSSD</small><b id="rmssd">-- ms</b></div>
-        <div><small>Resting HR</small><b id="rhr">-- bpm</b></div>
-        <div><small>Avg / Max</small><b id="avgmax">--</b></div>
-        <div><small>Samples</small><b id="samples">0</b></div>
+        <div><small>HRV RMSSD · live if RR</small><b id="rmssd">-- ms</b></div>
+        <div><small>Resting HR · live</small><b id="rhr">-- bpm</b></div>
+        <div><small>Avg / Max · live</small><b id="avgmax">--</b></div>
+        <div><small>Samples / RR count</small><b id="samples">0 / 0</b></div>
+        <div><small>Respiratory rate</small><b id="respVal">-- /min</b></div>
+        <div><small>SpO₂</small><b id="spo2Val">-- %</b></div>
+        <div><small>Skin temp</small><b id="tempVal">-- °C</b></div>
+        <div><small>Calories (session)</small><b id="calVal">-- kcal</b></div>
       </div>
+      <div class="zones" id="zones"></div>
+      <p class="hint">HR zones 0–5 by %HRmax (220 − age). Zone minutes this session feed Strain + Healthspan.</p>
+    </article>
+  </section>
+
+  <section class="card">
+    <h2>🧬 Healthspan <span class="tag est">estimated</span></h2>
+    <div class="stats">
+      <div><small>WhoopFree Age (approx)</small><b id="ageVal">-- yrs</b></div>
+      <div><small>Pace of Aging (approx)</small><b id="paceVal">--×</b></div>
+      <div><small>Steps today</small><b id="stepsVal">--</b></div>
+      <div><small>VO₂ max</small><b id="vo2Val">--</b></div>
+    </div>
+    <div id="healthspanList" class="hs"></div>
+    <p class="hint">9 published Healthspan inputs scored vs targets (sleep 7–9h, consistency ≥70%, steps ~8,000, zones 1–3 70–100 min/wk, zones 4–5 7–10 min/wk, strength ≥40 min/wk, VO₂max, RHR, lean mass). Official WHOOP Age uses 6 months + mortality hazard ratios — this is a transparent stand-in, needs weeks of data to mean anything.</p>
+  </section>
+
+  <section class="grid two">
+    <article class="card">
+      <h2>🌙 Sleep log <span class="tag man">manual / estimated stages</span></h2>
+      <label>Bed time <input id="bedTime" type="time" value="23:30"></label>
+      <label>Wake time <input id="wakeTime" type="time" value="07:00"></label>
+      <label>Hours actually slept <input id="sleepHours" type="number" min="0" max="16" step="0.25" placeholder="7.5"></label>
+      <label>Sleep need (hours) <input id="sleepNeed" type="number" min="4" max="12" step="0.25" value="8"></label>
+      <label>Awake in bed (minutes) <input id="awakeMin" type="number" min="0" max="300" step="5" placeholder="20"></label>
+      <button id="saveSleep" class="primary small">Save last night</button>
+      <div id="sleepDetail" class="detail"></div>
+      <p class="hint">Stages (light/deep/REM/awake) are estimated from duration + efficiency unless an overnight connected session / history sync provides HR+movement. Real staging is server-side at Whoop.</p>
+    </article>
+    <article class="card">
+      <h2>⚙️ Profile & baselines</h2>
+      <label>Age <input id="age" type="number" min="10" max="100" value="26"></label>
+      <label>Weight (kg) <input id="weight" type="number" min="30" max="250" step="0.1" placeholder="76"></label>
+      <label>Baseline HRV RMSSD (ms) <input id="baseHrv" type="number" min="5" max="300" placeholder="auto after sessions"></label>
+      <label>Baseline resting HR (bpm) <input id="baseRhr" type="number" min="30" max="120" placeholder="auto after sessions"></label>
+      <label>Baseline respiratory rate (/min) <input id="baseResp" type="number" step="0.1" placeholder="auto / manual"></label>
+      <label>Baseline skin temp (°C) <input id="baseTemp" type="number" step="0.1" placeholder="auto / manual"></label>
+      <button id="saveBase" class="primary small">Save profile</button>
+      <p class="hint">Recovery compares you to <i>your</i> 30-day baseline, like Whoop. First 3–7 mornings build it; auto-baselines use last 14 saved sessions.</p>
     </article>
   </section>
 
   <section class="grid two">
     <article class="card">
-      <h2>🌙 Last night's sleep</h2>
-      <label>Slept (hours) <input id="sleepHours" type="number" min="0" max="16" step="0.25" placeholder="7.5"></label>
-      <label>Need (hours) <input id="sleepNeed" type="number" min="4" max="12" step="0.25" value="8"></label>
-      <button id="saveSleep" class="primary small">Save sleep</button>
-      <p class="hint">Overnight strap sessions auto-estimate sleep from low, stable HR. Manual log is the honest fallback.</p>
+      <h2>✍️ Manual vitals & journal <span class="tag man">manual</span></h2>
+      <label>SpO₂ % (pulse oximeter / sync) <input id="manSpo2" type="number" min="70" max="100" step="0.1" placeholder="97"></label>
+      <label>Skin temp °C <input id="manTemp" type="number" min="25" max="42" step="0.1" placeholder="33.5"></label>
+      <label>Respiratory rate /min <input id="manResp" type="number" min="5" max="40" step="0.1" placeholder="14"></label>
+      <label>Steps today <input id="manSteps" type="number" min="0" step="100" placeholder="8000"></label>
+      <label>Strength minutes this week <input id="manStrength" type="number" min="0" step="5" placeholder="40"></label>
+      <label>VO₂ max (ml/kg/min) <input id="manVo2" type="number" min="10" max="80" step="0.1" placeholder="44"></label>
+      <label>Lean body mass % <input id="manLean" type="number" min="30" max="100" step="0.1" placeholder="82"></label>
+      <div class="checks">
+        <label><input type="checkbox" id="jAlcohol"> Alcohol last night</label>
+        <label><input type="checkbox" id="jCaffeine"> Caffeine after 2pm</label>
+        <label><input type="checkbox" id="jWorkout"> Hard workout yesterday</label>
+        <label><input type="checkbox" id="jIll"> Feeling ill</label>
+        <label><input type="checkbox" id="jLateMeal"> Late heavy meal</label>
+      </div>
+      <button id="saveManual" class="primary small">Save today</button>
+      <p class="hint">Journal habits adjust Recovery transparently (alcohol −8, ill −10, late caffeine −3, late meal −2, hard workout −3) and are logged for your own correlations.</p>
     </article>
     <article class="card">
-      <h2>⚙️ Your baselines</h2>
-      <label>Age <input id="age" type="number" min="10" max="100" value="26"></label>
-      <label>Baseline HRV RMSSD (ms) <input id="baseHrv" type="number" min="5" max="300" placeholder="auto after sessions"></label>
-      <label>Baseline resting HR (bpm) <input id="baseRhr" type="number" min="30" max="120" placeholder="auto after sessions"></label>
-      <button id="saveBase" class="primary small">Save baselines</button>
-      <p class="hint">Recovery is meaningless without <i>your</i> normal. First 3–7 mornings build it.</p>
+      <h2>🏋️ Workout strain <span class="tag est">estimated</span></h2>
+      <p class="hint">Mark a workout window while connected (or after, using session HR). Strain uses the same 0–21 log scale on that window only.</p>
+      <div class="actions left">
+        <button id="workoutStart" class="ghost small">▶ Start workout</button>
+        <button id="workoutEnd" class="ghost small" disabled>⏹ End workout</button>
+      </div>
+      <div id="workoutDetail" class="detail">No workout marked this session.</div>
+      <h2 style="margin-top:22px">📈 Trends</h2>
+      <div id="trends" class="detail">Save sessions + sleep to see 7-day / 30-day averages.</div>
     </article>
   </section>
 
   <section class="card">
-    <div class="row"><h2>🗂 Sessions (this browser)</h2><div>
-      <button id="exportBtn" class="ghost small">Export JSON</button>
+    <div class="row"><h2>🗂 Sessions & history (this browser)</h2><div>
+      <button id="exportJson" class="ghost small">Export JSON</button>
+      <button id="exportCsv" class="ghost small">Export CSV</button>
       <button id="clearBtn" class="ghost small">Clear</button></div></div>
     <div id="sessions"><p class="hint">No sessions yet. Connect the strap or run Demo mode — a session saves when you disconnect.</p></div>
+    <h3>Custom-protocol packet log <span class="tag sync">needs sync</span></h3>
+    <pre id="packetLog" class="log">No custom packets yet. Connect, then “Sync history”. Historical records (HR/RR/accel/temp) appear here and merge into trends. SpO₂/resp raw fields are logged, not converted — no verified calibration, so no fake %.</pre>
   </section>
 
   <section class="card steps">
-    <h2>🔌 First-connect checklist</h2>
+    <h2>📱 Make it an app</h2>
     <ol>
-      <li><b>Charge first.</b> Battery pack red LED = charging, green = full. After ~1 year unused, give it 2–3 hours. Green glow under the strap = HR sensors alive.</li>
-      <li><b>Unpair the official app.</b> Whoop uses exclusive Bluetooth — in the Whoop app: Settings → Hardware → Strap → Forget device. Also forget it in iPhone Settings → Bluetooth. Don't re-pair.</li>
-      <li><b>Use Chrome on laptop/desktop</b> (or Android Chrome). iOS Safari does not support Web Bluetooth — this page cannot connect from iPhone Safari.</li>
-      <li>Wear the strap snug, tap <b>Connect Whoop 4.0</b>, pick your strap in Chrome's Bluetooth picker.</li>
-      <li>Morning routine: connect for 2–5 min lying still → HRV + resting HR → recovery. Workout: stay connected → strain.</li>
+      <li><b>Installable PWA (now):</b> Android/desktop Chrome → Install button / ⋮ → Install app. iPhone: Safari → Share → <b>Add to Home Screen</b>. Dashboard, logs and trends work offline on the phone.</li>
+      <li><b>Honest limit:</b> iOS Safari has <b>no Web Bluetooth</b>, so the phone PWA cannot talk to the strap. Sync live/history in laptop/Android Chrome, view/log on phone. Data is per-browser until Supabase sync is wired.</li>
+      <li><b>Native iOS app (next step, not bought):</b> Capacitor / React Native + BLE plugin (CoreBluetooth) can reuse this UI and protocol code; needs Apple Developer Program $99/yr for App Store / long-lived device installs. Documented in README.</li>
     </ol>
-    <p class="hint">Scores here are transparent approximations from raw HR/RR — not official Whoop Recovery/Strain/Sleep, which are computed on Whoop's servers and cannot be replicated from the strap.</p>
+    <h2>🔌 Connect checklist</h2>
+    <ol>
+      <li><b>Charge:</b> pack red = charging, green = full (2–3h after ~1 year unused).</li>
+      <li><b>Unpair official app:</b> Whoop app → Settings → Hardware → Strap → Forget; forget in iPhone Bluetooth too. Exclusive BLE bonding otherwise blocks custom service.</li>
+      <li><b>Chrome laptop/Android</b>, wear snug, Connect, pick strap. Sit still 2–5 min for HRV.</li>
+      <li>If HRV stays blank: check RR count. Standard service may send HR only on some firmware — then use <b>Sync history</b> (custom protocol carries RR in flash records) after a night worn.</li>
+    </ol>
+    <p class="hint">Official Recovery/Strain/Sleep/Healthspan are server-side proprietary models. This app approximates them from raw data and labels every input. Not medical advice.</p>
   </section>
 </main>
-<footer>WhoopFree is a free, unmonetized personal prototype. Not affiliated with WHOOP, Inc. Data stays in your browser (localStorage) until you wire Supabase.</footer>
+<footer>WhoopFree is a free, unmonetized personal prototype. Not affiliated with WHOOP, Inc. Data stays in your browser until you wire Supabase.</footer>
 <script src="app.js"></script>
 </body></html>

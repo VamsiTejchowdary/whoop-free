@@ -27,3 +27,17 @@ label{display:block;color:#aeb9cc;font-size:14px;margin:12px 0}input{display:blo
 .steps ol{line-height:1.75;color:#c7d0e0;padding-left:22px}
 footer{text-align:center;color:#5f6b84;font-size:13px;padding:26px 18px 40px}
 @media(max-width:760px){.rings,.two{grid-template-columns:1fr}.stats{grid-template-columns:1fr 1fr}.bpm b{font-size:64px}}
+.tag{font-size:10px;letter-spacing:.06em;text-transform:uppercase;border:1px solid #26314a;border-radius:999px;padding:2px 7px;color:#aeb9cc;vertical-align:middle}
+.tag.est{color:#ffcf3f;border-color:#4a3f1e}.tag.man{color:#b18cff;border-color:#3a2d5c}.tag.sync{color:#3aa0ff;border-color:#1e3a5c}.live-tag{color:#2ee66b;border-color:#1e4630}
+.rr-note{color:#7f8ba3;font-size:13px;margin-left:14px}
+.zones{display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-top:14px}
+.zone{background:#0a0f1c;border:1px solid #1b2334;border-top:3px solid #3aa0ff;border-radius:12px;padding:10px;text-align:center}
+.zone small{display:block;color:#7f8ba3;font-size:11px}.zone b{font-size:17px}
+.z0{border-top-color:#5f6b84}.z1{border-top-color:#2ee66b}.z2{border-top-color:#8ee63a}.z3{border-top-color:#ffcf3f}.z4{border-top-color:#ff8a3f}.z5{border-top-color:#ff5c5c}
+.detail{color:#c7d0e0;font-size:14px;line-height:1.7;margin-top:12px}
+.checks{display:grid;grid-template-columns:1fr 1fr;gap:4px 14px;margin:14px 0}
+.checks label{display:flex;gap:8px;align-items:center;margin:4px 0}.checks input{width:auto;margin:0}
+.hs{margin-top:14px}.hs-row{display:grid;grid-template-columns:1fr auto auto;gap:14px;padding:9px 0;border-top:1px solid #1b2334;font-size:14px;color:#c7d0e0}
+.hs-row small{color:#7f8ba3}.log{background:#0a0f1c;border:1px solid #1b2334;border-radius:14px;padding:14px;font-size:12px;line-height:1.6;color:#aeb9cc;white-space:pre-wrap;max-height:260px;overflow:auto}
+.actions.left{justify-content:flex-start}select{display:block;width:100%;margin-top:6px;padding:11px 12px;border-radius:10px;border:1px solid #26314a;background:#0a0f1c;color:#eef2f7}
+@media(max-width:760px){.zones{grid-template-columns:repeat(3,1fr)}.checks{grid-template-columns:1fr}}

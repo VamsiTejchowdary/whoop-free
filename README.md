@@ -93,3 +93,56 @@ only approximated from raw HR/RR. Anyone claiming identical scores is lying.
 - `manifest.webmanifest` — installable PWA shell
 - `supabase/schema.sql` — sessions/sleep/baselines tables + RLS
 - `package.json` — `npm run build` = syntax/asset check, `npm run dev` = local server
+
+---
+
+# v2 (Dec 27, 2026) — Whoop-level metrics + PWA + custom protocol
+
+Proven: live 78 bpm, RHR 68, HRV blank (no RR seen yet on standard channel).
+
+## Metrics table (real / estimated / manual / needs-sync)
+
+| Metric | Source | Status |
+|---|---|---|
+| Live HR, avg/max, battery | Standard BLE 0x180D/0x2A37, 0x180F | Live, real |
+| RR → HRV RMSSD | Standard flags bit4 or custom history | Live if RR flows |
+| Resting HR | 5th percentile session HR | Live-derived |
+| Recovery % green≥67/yellow34–66/red≤33 | HRV vs baseline + RHR + sleep + resp/temp/SpO2 + journal | Estimated |
+| Day + Workout Strain 0–21 | Zone-weighted min, 21(1-e^-load/90) | Estimated |
+| HR zones 0–5, calories (Keytel) | %HRmax, age/weight | Live-derived / estimated |
+| Sleep Performance | 60% sufficiency + 20% consistency + 20% efficiency | Estimated from log |
+| Sleep stages, consistency, efficiency, debt, need tonight | Bed/wake log proportions | Estimated / derived |
+| Respiratory rate, SpO2, skin temp | Manual; history raw fields logged, not converted (no calibration) | Manual / needs-sync |
+| Steps, strength, VO2max, lean mass | Manual | Manual |
+| Healthspan Age + Pace of Aging | 9 published inputs vs targets | Estimated (official: 6mo + hazard ratios) |
+| Journal, trends 7/30d, auto-baselines, JSON/CSV export | localStorage | Manual / derived |
+
+Definitions: Whoop Recovery inputs HRV/RHR/resp/sleep/light+awake/temp/SpO2;
+Sleep Performance sufficiency+consistency+efficiency+stress; Strain log 0–21;
+Healthspan 9 metrics, Age 6 months, Pace 30 days -1x..3x (support.whoop.com).
+
+## Custom protocol (experimental)
+Community RE: andyguzmaneth/whoop4-ble, jogolden/whoomp, johnmiddleton12/wearable,
+Fabi-SPL/whoop-ble-swift. whoop-reader UUID map reportedly wrong — unused.
+Het-Bhavsar/loop0 = open hardware, band unbuilt — does not help read a Whoop.
+Service 61080001-8d6d-82b8-614a-1c8cb0f8dcc6; 0002 write, 0003 responses,
+0004 events, 0005 data. Frame [AA][len LE][crc8 poly07][type][seq][cmd][data][crc32 LE],
+BLE reassembly included. On connect: standard HR fallback first, then custom +
+SET_CLOCK 0x0A 5-byte [u32 ts][0x01] (fixes RTC after deep discharge).
+Sync history: ENTER_HIGH_FREQ_SYNC 96 -> SEND_HISTORICAL_DATA 0x16 -> V24 records
+(ts@4 HR@14 rr_count@15 RR@16 accel@33 spo2raw@61 tempraw@65 respraw@73) ->
+ACK HISTORY_END 0x17 [01]+data[10:18] -> HISTORY_COMPLETE. ~14 days on strap,
+drain can take hours, dedupe by ts. Custom may need bonded link: forget strap
+everywhere, reconnect, accept pairing. Raw SpO2/resp/temp never shown as fake values.
+
+## App
+Installable PWA (manifest, service worker, icons, offline shell).
+iPhone: Safari Share -> Add to Home Screen (dashboard only — iOS Safari has
+no Web Bluetooth; sync in laptop/Android Chrome). Native iOS next step:
+Capacitor/React Native BLE + Apple Developer $99/yr (not bought).
+
+## Test HRV
+Charge full, forget official app/phone BT, laptop Chrome Connect, wear snug,
+sit still 2-5 min, watch Samples/RR count. RR climbing = HRV appears.
+RR stays 0 = HR-only standard channel -> wear overnight, morning Sync history
+(flash RR -> HRV). Baselines after 3-7 mornings.

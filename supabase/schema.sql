@@ -63,3 +63,28 @@ create policy "own samples" on public.whoop_samples
                           where s.id = session_id and s.owner_id = auth.uid()))
   with check (exists (select 1 from public.whoop_sessions s
                       where s.id = session_id and s.owner_id = auth.uid()));
+
+-- v2 additions: daily manual/journal, sleep detail, history records
+create table if not exists public.whoop_daily (
+  owner_id uuid references auth.users(id) on delete cascade,
+  day date not null,
+  spo2 numeric, skin_temp_c numeric, respiratory_rate numeric,
+  steps int, strength_min int, vo2max numeric, lean_mass_pct numeric,
+  journal jsonb default '{}'::jsonb,
+  recovery int, day_strain numeric, sleep_performance int,
+  whoopfree_age numeric, pace_of_aging numeric,
+  primary key (owner_id, day)
+);
+create table if not exists public.whoop_history_records (
+  owner_id uuid references auth.users(id) on delete cascade,
+  ts timestamptz not null,
+  bpm int, rr_ms numeric[], skin_temp_c numeric, accel jsonb,
+  spo2_raw jsonb, temp_raw int, resp_raw int,
+  primary key (owner_id, ts)
+);
+alter table public.whoop_daily enable row level security;
+alter table public.whoop_history_records enable row level security;
+create policy "own daily" on public.whoop_daily
+  for all using (auth.uid() = owner_id) with check (auth.uid() = owner_id);
+create policy "own history" on public.whoop_history_records
+  for all using (auth.uid() = owner_id) with check (auth.uid() = owner_id);
