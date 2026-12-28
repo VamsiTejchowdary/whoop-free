@@ -6,5 +6,8 @@
     "build": "node --check app.js && node --check sw.js && node --check api/metrics.js && node --check api/config.js && node -e \"for(const f of ['index.html','styles.css','app.js','sw.js','manifest.webmanifest','icon.svg','supabase/schema.sql','README.md','api/metrics.js','api/config.js']){require('fs').accessSync(f)};console.log('build ok v2.2: PWA + cloud sync assets present, JS parses')\"",
     "dev": "python3 -m http.server 4173"
   },
-  "version": "2.2.0"
+  "version": "2.2.0",
+  "dependencies": {
+    "@vercel/blob": "^3.0.1"
+  }
 }
