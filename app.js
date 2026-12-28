@@ -16,7 +16,8 @@ const store={get(k,d){try{const v=localStorage.getItem("whoopfree:"+k);return v?
  set(k,v){localStorage.setItem("whoopfree:"+k,JSON.stringify(v))}};
 const CUSTOM="61080001-8d6d-82b8-614a-1c8cb0f8dcc6";
 const CH=n=>`6108000${n}-8d6d-82b8-614a-1c8cb0f8dcc6`;
-let device=null,server=null,demoTimer=null,session=null,cmdChar=null,seq=0,rxBuf=[],workoutStartIdx=null;
+let device=null,server=null,demoTimer=null,session=null,cmdChar=null,seq=0,rxBuf=[],workoutStartIdx=null,deviceType="whoop";
+const DEVICE_LABELS={whoop:"Whoop 4.0","fitbit-air":"Fitbit Air",any:"BLE HR device"};
 const hrSeries=[],rrSeries=[];let histRecords=store.get("history",[]);
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const avg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
@@ -24,7 +25,7 @@ function logPkt(s){const el=$("packetLog");if(el.textContent.startsWith("No cust
  el.textContent=(new Date().toLocaleTimeString()+" "+s+"\n"+el.textContent).slice(0,6000);}
 function setConn(on,text){$("connText").textContent=text;$("dot").classList.toggle("on",on);
  $("disconnectBtn").disabled=!on;$("connectBtn").disabled=on;
- $("syncBtn").disabled=!(on&&cmdChar);$("clockBtn").disabled=!(on&&cmdChar);}
+ $("syncBtn").disabled=!(on&&cmdChar&&deviceType==="whoop");$("clockBtn").disabled=!(on&&cmdChar&&deviceType==="whoop");}
 /* ---- metrics ---- */
 function rmssd(rr){if(rr.length<3)return null;let s=0,n=0;
  for(let i=1;i<rr.length;i++){const d=rr[i]-rr[i-1];if(Math.abs(d)<400){s+=d*d;n++}}
@@ -104,7 +105,8 @@ function render(){const last=hrSeries[hrSeries.length-1];
  if(hrSeries.length){const a=hrSeries.map(x=>x.bpm);
   $("avgmax").textContent=Math.round(avg(a))+" / "+Math.max(...a);}
  $("samples").textContent=hrSeries.length+" / "+rrSeries.length;
- $("rrNote").textContent=rrSeries.length?`RR intervals flowing ✓ (${rrSeries.length}) — HRV is live`
+ $("rrNote").textContent=rrSeries.length?`RR intervals flowing ✓ (${rrSeries.length}) — HRV RMSSD is live${session?" · "+session.source:""}`
+  :deviceType==="fitbit-air"?"RR intervals: none yet — enable Share heart rate in Google Health, wear snug, sit still"
   :"RR intervals: none yet — HRV needs them (sit still / sync history)";
  $("respVal").textContent=m.resp?m.resp+" /min · manual":"-- /min · manual/sync";
  $("spo2Val").textContent=m.spo2?m.spo2+" % · manual":"-- % · manual/sync";
@@ -154,7 +156,9 @@ function onSample(bpm,rrMs,t){if(bpm<25||bpm>230)return;
  if(hrSeries.length>40000)hrSeries.splice(0,2000);
  if(rrSeries.length>40000)rrSeries.splice(0,2000);
  render();}
+let lastContact=null;
 function parseHRMeasurement(dv){const flags=dv.getUint8(0);let off=1,bpm;
+ lastContact=(flags>>1)&3; // 0/1 unsupported, 2 no contact, 3 contact
  if(flags&1){bpm=dv.getUint16(off,true);off+=2;}else{bpm=dv.getUint8(off);off+=1;}
  if(flags&8)off+=2;const rr=[];
  if(flags&16){while(off+1<dv.byteLength){rr.push(dv.getUint16(off,true)/1024*1000);off+=2;}}
@@ -251,9 +255,16 @@ async function tryCustom(){try{
  setConn(true,"Connected · "+(device.name||"strap"));}
 /* ---- connect / demo ---- */
 async function connect(){if(!navigator.bluetooth){
-  alert("Web Bluetooth not supported here. Use Chrome on laptop/desktop or Android. iOS Safari cannot connect — install the PWA for dashboard, sync on laptop.");return;}
- try{device=await navigator.bluetooth.requestDevice({filters:[{services:["heart_rate"]}],
-   optionalServices:["battery_service","device_information",CUSTOM]});
+  alert("Web Bluetooth not supported here. Use Chrome on laptop/desktop or Android, or Bluefy browser on iPhone. iOS Safari cannot connect — install the PWA for dashboard, sync in Chrome/Bluefy.");return;}
+ deviceType=document.querySelector('input[name="deviceType"]:checked')?.value||"whoop";
+ const label=DEVICE_LABELS[deviceType];
+ try{
+  // Air/Any: standard HR service only. Whoop: standard HR + optional custom protocol service.
+  const optional=deviceType==="whoop"
+   ?["battery_service","device_information",CUSTOM]
+   :["battery_service","device_information"];
+  device=await navigator.bluetooth.requestDevice({filters:[{services:["heart_rate"]}],
+   optionalServices:optional});
   device.addEventListener("gattserverdisconnected",()=>{saveSession();cmdChar=null;setConn(false,"Disconnected");});
   server=await device.gatt.connect();
   const svc=await server.getPrimaryService("heart_rate");
@@ -266,11 +277,17 @@ async function connect(){if(!navigator.bluetooth){
    await bc.startNotifications();
    bc.addEventListener("characteristicvaluechanged",e=>$("battery").textContent="🔋 "+e.target.value.getUint8(0)+"%");
   }catch{$("battery").textContent="🔋 n/a";}
-  session={startedAt:new Date().toISOString(),source:device.name||"Whoop 4.0"};
-  setConn(true,"Connected · "+(device.name||"strap"));
-  tryCustom();
+  session={startedAt:new Date().toISOString(),deviceType,
+   source:(device.name||label)+" · "+label};
+  setConn(true,"Connected · "+(device.name||label));
+  if(deviceType==="whoop"){tryCustom();}
+  else{cmdChar=null;
+   $("protoStatus").textContent=label+": standard HR service connected. RR intervals feed HRV RMSSD directly — watch RR count climb. No custom protocol / history sync for this device; steps/sleep/SpO₂ need Google Health API (future) or manual log.";
+   logPkt(label+" connected via standard HR 0x180D/0x2A37 (no custom protocol)");}
  }catch(e){setConn(false,"Not connected");
-  if(e.name!=="NotFoundError")alert("Connect failed: "+e.message+"\n\nCheck: charged, worn snug, forgotten from official Whoop app + phone Bluetooth, Chrome (not Safari).");}}
+  if(e.name!=="NotFoundError")alert("Connect failed: "+e.message+"\n\n"+(deviceType==="fitbit-air"
+   ?"Check: Share heart rate ON in Google Health (Connections → Air → Share heart rate), sharing session open, Air worn snug + charged, Chrome or Bluefy (not Safari)."
+   :"Check: charged, worn snug, forgotten from official Whoop app + phone Bluetooth, Chrome or Bluefy (not Safari)."));}}
 function startDemo(){stopDemo();session={startedAt:new Date().toISOString(),source:"Demo (simulated)"};
  setConn(true,"Demo mode — simulated strap, NOT real data");let bpm=62;
  demoTimer=setInterval(()=>{bpm=clamp(bpm+(Math.random()-0.46)*6,52,150);
@@ -295,6 +312,13 @@ function renderSessions(){const all=store.get("sessions",[]).slice().reverse();
   <span>avg ${s.avg} · max ${s.max} · RHR ${s.rhr??"--"} · HRV ${s.rmssd??"--"}ms · strain ${s.strain??"--"} · ${s.calories??"--"}kcal · recovery ${s.recovery??"--"}</span></div>`).join("")
   :'<p class="hint">No sessions yet. Connect the strap or run Demo mode — a session saves when you disconnect.</p>';}
 /* ---- wiring ---- */
+document.querySelectorAll('input[name="deviceType"]').forEach(r=>r.addEventListener("change",()=>{
+ deviceType=r.value;$("connectBtn").textContent="⌁ Connect "+DEVICE_LABELS[deviceType];
+ $("airCard").style.borderColor=deviceType==="fitbit-air"?"#2ee66b":"";
+ $("protoStatus").textContent=deviceType==="whoop"
+  ?"Whoop: standard HR connects first; custom service is tried automatically after."
+  :DEVICE_LABELS[deviceType]+": standard HR + RR intervals only. "+(deviceType==="fitbit-air"?"Enable Share heart rate in Google Health first.":"");
+ render();}));
 $("connectBtn").onclick=connect;$("demoBtn").onclick=startDemo;$("disconnectBtn").onclick=disconnect;
 $("syncBtn").onclick=()=>syncHistory();$("clockBtn").onclick=()=>setClock().catch(e=>alert(e.message));
 $("saveSleep").onclick=()=>{const hours=+$("sleepHours").value;if(!hours)return alert("Enter hours slept");
@@ -347,5 +371,5 @@ if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(
  if(m.lean)$("manLean").value=m.lean;
  $("supportHint").textContent=navigator.bluetooth
   ?"Web Bluetooth available ✓ — Chrome + charged, unpaired strap. Install as app for dashboard; sync here."
-  :"⚠️ No Web Bluetooth in this browser (iOS Safari). Dashboard/PWA works here; connect strap in laptop/Android Chrome.";
+  :"⚠️ No Web Bluetooth in this browser (iOS Safari). Dashboard/PWA works here; connect Whoop/Fitbit Air in laptop/Android Chrome or iPhone Bluefy.";
  renderSessions();render();})();

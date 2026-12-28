@@ -146,3 +146,41 @@ Charge full, forget official app/phone BT, laptop Chrome Connect, wear snug,
 sit still 2-5 min, watch Samples/RR count. RR climbing = HRV appears.
 RR stays 0 = HR-only standard channel -> wear overnight, morning Sync history
 (flash RR -> HRV). Baselines after 3-7 mornings.
+
+---
+
+# Fitbit Air support (Dec 27, 2026)
+
+User owns a Fitbit Air too. Device picker in UI: **Whoop 4.0 / Fitbit Air /
+Any BLE HR device**. Sessions record `deviceType` + source label; recovery /
+strain / sleep formulas are identical across devices.
+
+## How Air works here
+- Air broadcasts the **standard BLE Heart Rate Service** (`0x180D` /
+  measurement `0x2A37`) with BPM + **RR intervals** + sensor contact +
+  battery, fully offline, no account — after enabling sharing.
+- Setup: Google Health app → **Connections → Air → Share heart rate** ON,
+  keep the sharing session/page open for first discovery, wear snug, then
+  Connect in laptop/Android Chrome or iPhone **Bluefy** and pick the Air.
+- RR intervals → **HRV RMSSD directly** (the thing Whoop's standard channel
+  may not send). Watch Samples / RR count: RR climbing = HRV live.
+- Connect flow for Air/Any requests standard HR + battery/device-info only;
+  Whoop custom protocol (SET_CLOCK, history sync) runs **only** for Whoop.
+
+## Whoop 4.0 vs Fitbit Air in this app
+| | Whoop 4.0 | Fitbit Air |
+|---|---|---|
+| Live HR | Standard BLE ✓ (proven 78 bpm) | Standard BLE ✓ |
+| RR → HRV | Maybe (blank so far); custom history fallback | Broadcast ✓ direct |
+| Battery | Standard service if exposed | Broadcast ✓ |
+| History sync | Experimental custom protocol, ~14 days flash | None over BLE |
+| Steps/sleep/SpO2 history | Manual / raw history fields, uncalibrated | Manual; Google Health API future |
+| Setup friction | Unpair official app (exclusive bonding) | Enable Share heart rate in Google Health |
+
+## Not implemented: Google Health API
+Steps, sleep, SpO2 and HR history do **not** broadcast over Bluetooth.
+They require the Google Health API with OAuth (user's Google account,
+client credentials, consent flow). Future step only — **not implemented,
+no keys in repo**. Until then log sleep/steps manually; no fake data.
+Community references: AyushSagar16/fitbit-air, raphaelhauser/fitbit-air-mac.
+Personal-use, unmonetized; not affiliated with Google/Fitbit or WHOOP, Inc.

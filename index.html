@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>WhoopFree v2 — your strap, your data, every metric</title>
-<meta name="description" content="Personal Whoop 4.0 prototype: live HR/HRV over Web Bluetooth, custom-protocol history sync, recovery/strain/sleep/healthspan approximations. No subscription.">
+<title>WhoopFree — Whoop 4.0 + Fitbit Air, your data, every metric</title>
+<meta name="description" content="Personal Whoop 4.0 + Fitbit Air prototype: live HR/HRV (RR intervals) over Web Bluetooth, recovery/strain/sleep/healthspan approximations. No subscription.">
 <meta name="theme-color" content="#07090f">
 <link rel="stylesheet" href="styles.css">
 <link rel="manifest" href="manifest.webmanifest">
@@ -15,9 +15,14 @@
 </header>
 <main class="wrap">
   <section class="hero">
-    <div class="badge">PERSONAL PROTOTYPE · NO SUBSCRIPTION · ONLY YOUR STRAP TALKS</div>
+    <div class="badge">PERSONAL PROTOTYPE · NO SUBSCRIPTION · WHOOP 4.0 + FITBIT AIR</div>
     <h1>Your strap.<br><em>Your data.</em><br>Every metric.</h1>
-    <p>Live HR + HRV over Bluetooth, experimental custom-protocol history sync (~14 days on strap), and transparent Recovery / Strain / Sleep / Healthspan <b>approximations</b> — computed on this device. Every number is labelled <b>live</b>, <b>estimated</b>, <b>manual</b> or <b>needs sync</b>. Nothing is faked.</p>
+    <p>Live HR + HRV over Bluetooth from your <b>Whoop 4.0</b> or <b>Fitbit Air</b> (Air broadcasts RR intervals, so HRV is direct), experimental Whoop custom-protocol history sync (~14 days on strap), and transparent Recovery / Strain / Sleep / Healthspan <b>approximations</b> — computed on this device. Every number is labelled <b>live</b>, <b>estimated</b>, <b>manual</b> or <b>needs sync</b>. Nothing is faked.</p>
+    <div class="device-picker" role="radiogroup" aria-label="Choose device">
+      <label><input type="radio" name="deviceType" value="whoop" checked> Whoop 4.0</label>
+      <label><input type="radio" name="deviceType" value="fitbit-air"> Fitbit Air</label>
+      <label><input type="radio" name="deviceType" value="any"> Any BLE HR device</label>
+    </div>
     <div class="actions">
       <button id="connectBtn" class="primary">⌁ Connect Whoop 4.0</button>
       <button id="demoBtn" class="ghost">▶ Demo mode</button>
@@ -29,7 +34,18 @@
       <button id="installBtn" class="ghost small" hidden>📱 Install app</button>
     </div>
     <p class="hint" id="supportHint"></p>
-    <p class="hint" id="protoStatus">Custom protocol: not attempted yet. Standard HR connects first; custom service is tried automatically after.</p>
+    <p class="hint" id="protoStatus">Whoop: standard HR connects first; custom service is tried automatically after. Fitbit Air / Any: standard HR + RR only, no custom protocol.</p>
+  </section>
+
+  <section class="card" id="airCard">
+    <h2>🪽 Fitbit Air setup <span class="tag live-tag">live HR + RR → HRV</span></h2>
+    <ol class="steps-list">
+      <li>Google Health app → <b>Connections → Air → Share heart rate</b> — turn sharing <b>on</b> and keep that sharing session/page open for first discovery.</li>
+      <li>Wear the Air snug, sensor flat on skin. Pick <b>Fitbit Air</b> above.</li>
+      <li>Tap Connect in laptop/Android <b>Chrome</b> (iPhone: <b>Bluefy</b> browser) and pick the Air in the Bluetooth picker.</li>
+      <li>Sit still 2–5 min: <b>RR count climbing = HRV RMSSD live</b>. Recovery/strain use the same formulas as Whoop sessions.</li>
+      <li>Steps / sleep / SpO₂ history do <b>not</b> broadcast over Bluetooth — those need Google Health API (OAuth) later. Log sleep/steps manually for now; nothing is faked.</li>
+    </ol>
   </section>
 
   <section class="grid rings">
@@ -41,7 +57,7 @@
       <div class="bpm"><b id="bpm">--</b><span>bpm</span><span class="rr-note" id="rrNote">RR intervals: none yet — HRV needs them</span></div>
       <canvas id="chart" width="900" height="140"></canvas>
       <div class="stats">
-        <div><small>HRV RMSSD · live if RR</small><b id="rmssd">-- ms</b></div>
+        <div><small>HRV RMSSD · live from RR</small><b id="rmssd">-- ms</b></div>
         <div><small>Resting HR · live</small><b id="rhr">-- bpm</b></div>
         <div><small>Avg / Max · live</small><b id="avgmax">--</b></div>
         <div><small>Samples / RR count</small><b id="samples">0 / 0</b></div>
@@ -146,12 +162,13 @@
     <ol>
       <li><b>Charge:</b> pack red = charging, green = full (2–3h after ~1 year unused).</li>
       <li><b>Unpair official app:</b> Whoop app → Settings → Hardware → Strap → Forget; forget in iPhone Bluetooth too. Exclusive BLE bonding otherwise blocks custom service.</li>
-      <li><b>Chrome laptop/Android</b>, wear snug, Connect, pick strap. Sit still 2–5 min for HRV.</li>
+      <li><b>Whoop:</b> Chrome laptop/Android (iPhone: Bluefy), wear snug, Connect, pick strap. Sit still 2–5 min for HRV.</li>
+      <li><b>Fitbit Air:</b> enable Share heart rate in Google Health first (card above), then Connect — RR intervals give HRV directly.</li>
       <li>If HRV stays blank: check RR count. Standard service may send HR only on some firmware — then use <b>Sync history</b> (custom protocol carries RR in flash records) after a night worn.</li>
     </ol>
     <p class="hint">Official Recovery/Strain/Sleep/Healthspan are server-side proprietary models. This app approximates them from raw data and labels every input. Not medical advice.</p>
   </section>
 </main>
-<footer>WhoopFree is a free, unmonetized personal prototype. Not affiliated with WHOOP, Inc. Data stays in your browser until you wire Supabase.</footer>
+<footer>WhoopFree is a free, unmonetized personal prototype. Not affiliated with WHOOP, Inc. or Google/Fitbit. Data stays in your browser until you wire Supabase.</footer>
 <script src="app.js"></script>
 </body></html>
