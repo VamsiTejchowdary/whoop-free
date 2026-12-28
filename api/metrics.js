@@ -22,6 +22,15 @@ module.exports=async(req,res)=>{res.setHeader("Access-Control-Allow-Origin","*")
  if(!code||code.length<12)return res.status(400).json({error:"sync_code_required_min_12_chars"});
  try{let rows=await readAll(code);
   if(req.method==="POST"){const m=body.metric;if(!m||!m.metric_date)return res.status(400).json({error:"metric_required"});
+   // Sanitize corrupt client values (legacy negative calories/zones etc.)
+   const cl=(v,a,b)=>v==null||isNaN(+v)?null:Math.max(a,Math.min(b,+v));
+   m.recovery=cl(m.recovery,1,99);m.hrv_rmssd_ms=cl(m.hrv_rmssd_ms,0,500);
+   m.resting_hr=cl(m.resting_hr,25,230);m.strain=cl(m.strain,0,21);
+   m.sleep_hours=cl(m.sleep_hours,0,24);m.sleep_performance=cl(m.sleep_performance,0,100);
+   m.payload=m.payload||{};
+   if(m.payload.calories!=null)m.payload.calories=Math.max(0,+m.payload.calories||0);
+   if(Array.isArray(m.payload.zones))m.payload.zones=m.payload.zones.map(v=>Math.max(0,Math.min(10080,+v||0)));
+   if(m.payload.whoopfree_age!=null)m.payload.whoopfree_age=cl(m.payload.whoopfree_age,10,100);
    m.device=m.device||"whoop";m.updated_at=new Date().toISOString();delete m.sync_code_hash;
    rows=rows.filter(r=>!(r.metric_date===m.metric_date&&r.device===m.device));rows.push(m);
    rows.sort((a,b)=>b.metric_date.localeCompare(a.metric_date));await writeAll(code,rows);

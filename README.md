@@ -53,7 +53,7 @@ only approximated from raw HR/RR. Anyone claiming identical scores is lying.
   successive diffs > 400 ms, RR outside 300–2000 ms.
 - **Resting HR** = 5th percentile of session HR (robust vs. one bad sample).
 - **Recovery %** = clamp(50 + 55·ln(HRV / baseline HRV) − 2.2·(RHR − baseline RHR), 1, 99).
-  Baselines: manual entry, or auto-average of last 14 saved sessions
+  Baselines: manual entry, or auto-average of last 14 saved sessions; with no baseline yet, provisional vs population HRV 50 ms / RHR 60, labelled provisional
   (needs ≥2). First 3–7 mornings build a real baseline; before that the
   number is indicative only.
 - **Strain 0–21** = 21·(1 − e^(−load/90)), load = Σ zone-weight × minutes,

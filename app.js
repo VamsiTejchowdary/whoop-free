@@ -20,6 +20,20 @@ let device=null,server=null,demoTimer=null,session=null,cmdChar=null,seq=0,rxBuf
 const DEVICE_LABELS={whoop:"Whoop 4.0","fitbit-air":"Fitbit Air",any:"BLE HR device"};
 const hrSeries=[],rrSeries=[];let histRecords=store.get("history",[]);
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const saneAge=()=>clamp(+($("age")?.value)||26,10,100);
+const saneWeight=()=>clamp(+($("weight")?.value)||76,30,250);
+// Local calendar date (never UTC): EST evening must not roll to tomorrow.
+function localDate(d=new Date()){const p=n=>String(n).padStart(2,"0");
+ return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`;}
+// Only samples from this session window count for duration-based metrics.
+// Historical flash records carry old timestamps; mixing them with live
+// samples made dt hugely negative -> negative zones/calories.
+function sessionSeries(series=hrSeries){if(!session?.startedAt)return series;
+ const start=new Date(session.startedAt).getTime()-5000,now=Date.now()+60000;
+ const f=series.filter(x=>x.t>=start&&x.t<=now);return f.length?f:series;}
+// dt minutes between samples, clamped 0..5s: out-of-order/historical
+// timestamps contribute 0, gaps never inflate duration.
+const dtMin=(a,b)=>clamp((b.t-a.t)/1000,0,5)/60;
 const avg=a=>a.length?a.reduce((x,y)=>x+y,0)/a.length:null;
 function logPkt(s){const el=$("packetLog");if(el.textContent.startsWith("No custom"))el.textContent="";
  el.textContent=(new Date().toLocaleTimeString()+" "+s+"\n"+el.textContent).slice(0,6000);}
@@ -32,26 +46,33 @@ function rmssd(rr){if(rr.length<3)return null;let s=0,n=0;
  return n?Math.sqrt(s/n):null;}
 function percentile(a,p){if(!a.length)return null;const s=[...a].sort((x,y)=>x-y);
  return s[Math.min(s.length-1,Math.floor(p*s.length))];}
-const restingHR=()=>percentile(hrSeries.map(x=>x.bpm),0.05);
-const maxHR=()=>220-(+$("age").value||26);
+const restingHR=()=>percentile(sessionSeries().map(x=>x.bpm),0.05);
+const maxHR=()=>220-saneAge();
 function zoneOf(bpm){const p=bpm/maxHR();return p<.5?0:p<.6?1:p<.7?2:p<.8?3:p<.9?4:5;}
-function zoneMinutes(series){const z=[0,0,0,0,0,0];
- for(let i=1;i<series.length;i++){const dt=Math.min(5,(series[i].t-series[i-1].t)/1000)/60;
-  z[zoneOf(series[i].bpm)]+=dt;}return z;}
+function zoneMinutes(series){series=sessionSeries(series);const z=[0,0,0,0,0,0];
+ for(let i=1;i<series.length;i++)z[zoneOf(series[i].bpm)]+=dtMin(series[i-1],series[i]);
+ return z.map(v=>Math.max(0,v));}
 function strainFrom(series){if(series.length<2)return null;const z=zoneMinutes(series);
  const load=z.reduce((s,m,i)=>s+m*i,0);return Math.min(21,21*(1-Math.exp(-load/90)));}
-function calories(series){const w=+$("weight").value||76,age=+$("age").value||26;let kcal=0;
- for(let i=1;i<series.length;i++){const dt=Math.min(5,(series[i].t-series[i-1].t)/1000)/60;
-  const hr=series[i].bpm; // Keytel et al. male equation, kcal/min
-  kcal+=Math.max(0,(-55.0969+0.6309*hr+0.1988*w+0.2017*age)/4.184)*dt;}return kcal;}
+function calories(series){series=sessionSeries(series);
+ const w=saneWeight(),age=saneAge();let kcal=0; // weight kg, age yrs
+ for(let i=1;i<series.length;i++){const hr=clamp(series[i].bpm,25,230);
+  // Keytel et al. male equation, kJ/min -> kcal/min
+  kcal+=Math.max(0,(-55.0969+0.6309*hr+0.1988*w+0.2017*age)/4.184)*dtMin(series[i-1],series[i]);}
+ return Math.max(0,kcal);}
 function autoBase(key){const s=store.get("sessions",[]).filter(x=>x[key]);
  if(s.length<2)return null;return avg(s.slice(-14).map(x=>x[key]));}
-function todayManual(){const m=store.get("manual",{});return m[new Date().toISOString().slice(0,10)]||{};}
+function todayManual(){const m=store.get("manual",{});return m[localDate()]||{};}
 function journalPenalty(){const j=todayManual().journal||{};
  return (j.alcohol?8:0)+(j.ill?10:0)+(j.caffeine?3:0)+(j.lateMeal?2:0)+(j.workout?3:0);}
+let recoveryProvisional=false;
 function recovery(){const h=rmssd(rrSeries),r=restingHR();if(!h||!r)return null;
- const bh=+$("baseHrv").value||autoBase("rmssd"),br=+$("baseRhr").value||autoBase("rhr");
- if(!bh||!br)return null;let s=50+55*Math.log(h/bh)-2.2*(r-br);
+ // No personal baseline yet: provisional vs population baseline for a
+ // young adult (HRV RMSSD ~50ms, RHR ~60), labelled provisional in UI/payload.
+ const bh=+$("baseHrv").value||autoBase("rmssd")||50;
+ const br=+$("baseRhr").value||autoBase("rhr")||60;
+ recoveryProvisional=!((+$("baseHrv").value||autoBase("rmssd"))&&(+$("baseRhr").value||autoBase("rhr")));
+ let s=50+55*Math.log(h/bh)-2.2*(r-br);
  const sl=sleepDetail();if(sl)s+=(sl.performance-85)*0.25;
  const m=todayManual(),bResp=+$("baseResp").value||autoBase("resp"),bTemp=+$("baseTemp").value||autoBase("temp");
  if(m.resp&&bResp)s-=Math.max(0,(m.resp-bResp))*4;
@@ -78,8 +99,9 @@ function sleepDetail(){const logs=sleepLogs();if(!logs.length)return null;const 
   consistency:consistency&&Math.round(consistency),performance,debt:+debt.toFixed(1),needTonight,stages};}
 function healthspan(){const m=todayManual(),logs=sleepLogs(),sess=store.get("sessions",[]);
  const wk=sess.filter(s=>Date.now()-new Date(s.startedAt)<7*864e5);
- const z13=wk.reduce((s,x)=>s+((x.zones||[])[1]+(x.zones||[])[2]+(x.zones||[])[3]||0),0);
- const z45=wk.reduce((s,x)=>s+((x.zones||[])[4]+(x.zones||[])[5]||0),0);
+ const zoneAt=(x,i)=>clamp(+((x.zones||[])[i])||0,0,10080); // ignore corrupt/negative legacy zones
+ const z13=wk.reduce((s,x)=>s+zoneAt(x,1)+zoneAt(x,2)+zoneAt(x,3),0);
+ const z45=wk.reduce((s,x)=>s+zoneAt(x,4)+zoneAt(x,5),0);
  const sd=sleepDetail();
  const inputs=[
   ["Sleep duration",sd?sd.hours:null,"7–9 h",v=>v>=7&&v<=9?0:v<7?(7-v)*1.5:(v-9)],
@@ -92,8 +114,10 @@ function healthspan(){const m=todayManual(),logs=sleepLogs(),sess=store.get("ses
   ["Resting HR",restingHR()||autoBase("rhr"),"<60 bpm (M)",v=>v<=60?0:(v-60)/5],
   ["Lean body mass %",m.lean||null,">80% (young M)",v=>v>=80?0:(80-v)/8]];
  const known=inputs.filter(i=>i[1]!=null);
- const age=+$("age").value||26;
- const wfAge=known.length>=3?+(age+known.reduce((s,i)=>s+clamp(i[3](i[1]),-2,4),0)*9/known.length).toFixed(1):null;
+ const age=saneAge();
+ // Average penalty (not sum x9): a few bad inputs must not add 30 years.
+ // Clamp to age-5 .. age+15 so estimate stays plausible.
+ const wfAge=known.length>=3?+clamp(age+known.reduce((s,i)=>s+clamp(i[3](i[1]),-2,4),0)/known.length*3,age-5,age+15).toFixed(1):null;
  return{inputs,wfAge,known:known.length};}
 /* ---- render ---- */
 function setRing(id,valId,pct,text){$(id).style.setProperty("--p",pct||0);$(valId).textContent=text;}
@@ -117,8 +141,8 @@ function render(){const last=hrSeries[hrSeries.length-1];
  const rec=recovery(),st=strainFrom(hrSeries),sd=sleepDetail();
  setRing("ringRecovery","recoveryVal",rec,rec??"--");
  $("ringRecovery").style.setProperty("--c",rec>=67?"#2ee66b":rec>=34?"#ffcf3f":"#ff5c5c");
- if(rec!=null)$("recoveryNote").textContent=(rec>=67?"Green — primed":rec>=34?"Yellow — moderate":"Red — take it easy")+` · journal −${journalPenalty()}`;
- else if(h)$("recoveryNote").textContent="Save baselines (or 2+ sessions) to unlock";
+ if(rec!=null)$("recoveryNote").textContent=(rec>=67?"Green — primed":rec>=34?"Yellow — moderate":"Red — take it easy")+` · journal −${journalPenalty()}`+(recoveryProvisional?" · provisional (population baseline, builds personal baseline over 3–7 mornings)":"");
+ else if(h)$("recoveryNote").textContent="Need HRV + resting HR — sit still 2–5 min";
  setRing("ringStrain","strainVal",st?st/21*100:0,st?st.toFixed(1):"--");
  if(st!=null)$("strainNote").textContent=st<10?"Light":st<14?"Moderate":st<18?"High":"All out";
  setRing("ringSleep","sleepVal",sd?sd.performance:0,sd?sd.performance:"--");
@@ -128,7 +152,7 @@ function render(){const last=hrSeries[hrSeries.length-1];
   Sleep debt (7d) <b>${sd.debt}h</b> · Need tonight <b>${sd.needTonight}h</b>`;}
  const hs=healthspan();
  $("ageVal").textContent=hs.wfAge?hs.wfAge+" yrs · est":"-- (need 3+ inputs)";
- $("paceVal").textContent=hs.wfAge?clamp(1+(hs.wfAge-(+$("age").value||26))*0.15,-1,3).toFixed(2)+"× · est":"--×";
+ $("paceVal").textContent=hs.wfAge?clamp(1+(hs.wfAge-saneAge())*0.15,-1,3).toFixed(2)+"× · est":"--×";
  $("stepsVal").textContent=m.steps?m.steps.toLocaleString()+" · manual":"-- · manual";
  $("vo2Val").textContent=m.vo2?m.vo2+" · manual":"-- · manual";
  $("healthspanList").innerHTML=hs.inputs.map(([n,v,t])=>
@@ -302,8 +326,9 @@ function saveSession(){if(!session||hrSeries.length<10){session=null;return;}
   avg:Math.round(avg(a)),max:Math.max(...a),rhr:restingHR(),
   rmssd:rmssd(rrSeries)?+rmssd(rrSeries).toFixed(1):null,
   strain:strainFrom(hrSeries)?+strainFrom(hrSeries).toFixed(1):null,
-  calories:Math.round(calories(hrSeries)),zones:zoneMinutes(hrSeries).map(v=>+v.toFixed(1)),
-  recovery:recovery(),resp:m.resp||null,temp:m.temp||null,spo2:m.spo2||null};
+  calories:Math.max(0,Math.round(calories(hrSeries))),
+  zones:zoneMinutes(hrSeries).map(v=>+Math.max(0,v).toFixed(1)),
+  recovery:recovery(),recoveryProvisional,resp:m.resp||null,temp:m.temp||null,spo2:m.spo2||null};
  const all=store.get("sessions",[]);all.push(rec);store.set("sessions",all.slice(-365));
  session=null;renderSessions();render();pushCloud();}
 function renderSessions(){const all=store.get("sessions",[]).slice().reverse();
@@ -323,19 +348,21 @@ async function cloudHeaders(cfg){const hash=await sha256hex(cfg.code);
  return{hash,headers:{apikey:cfg.anonKey,Authorization:"Bearer "+cfg.anonKey,
   "Content-Type":"application/json","x-sync-hash":hash}};}
 function buildDailyRow(hash){const sess=store.get("sessions",[]);
- const today=new Date().toISOString().slice(0,10);
+ const today=localDate();
  const last=[...sess].reverse().find(x=>!String(x.source||"").startsWith("Demo"));
  const sd=sleepDetail(),m=todayManual(),hs=healthspan();
  return{sync_code_hash:hash,metric_date:today,
   device:(last&&last.deviceType)||deviceType||"whoop",
-  recovery:(last&&last.recovery)??recovery(),hrv_rmssd_ms:(last&&last.rmssd)??(rmssd(rrSeries)?+rmssd(rrSeries).toFixed(1):null),
+  recovery:(()=>{const v=(last&&last.recovery)??recovery();return v==null?null:clamp(Math.round(v),1,99);})(),hrv_rmssd_ms:(last&&last.rmssd)??(rmssd(rrSeries)?+rmssd(rrSeries).toFixed(1):null),
   resting_hr:(last&&last.rhr)??restingHR(),strain:(last&&last.strain)??(strainFrom(hrSeries)?+strainFrom(hrSeries).toFixed(1):null),
   sleep_performance:sd?sd.performance:null,sleep_hours:sd?sd.hours:null,sleep_need:sd?sd.need:null,
   sleep_stages:sd?sd.stages:null,respiratory_rate:m.resp||null,spo2:m.spo2||null,
   skin_temp_c:m.temp||null,steps:m.steps||null,journal:m.journal||{},
   payload:{source:last?last.source:null,avg:last?last.avg:null,max:last?last.max:null,
-   calories:last?last.calories:null,zones:last?last.zones:null,
-   whoopfree_age:hs.wfAge,sleep_debt:sd?sd.debt:null,need_tonight:sd?sd.needTonight:null},
+   calories:last?Math.max(0,+last.calories||0):null,
+   zones:last?(last.zones||[]).map(v=>clamp(+v||0,0,10080)):null,
+   recovery_provisional:!!((last&&last.recoveryProvisional)||recoveryProvisional),
+   whoopfree_age:hs.wfAge==null?null:clamp(hs.wfAge,saneAge()-5,saneAge()+15),sleep_debt:sd?sd.debt:null,need_tonight:sd?sd.needTonight:null},
   updated_at:new Date().toISOString()};}
 async function pushCloud(){const cfg=await cloudConfig();
  if(!cfg){cloudStatus("Cloud: enter your sync code below once — everything else is pre-configured.");return false;}
@@ -376,7 +403,7 @@ $("saveSleep").onclick=()=>{const hours=+$("sleepHours").value;if(!hours)return 
 $("saveBase").onclick=()=>{store.set("baselines",{age:$("age").value,weight:$("weight").value,
  baseHrv:$("baseHrv").value,baseRhr:$("baseRhr").value,baseResp:$("baseResp").value,baseTemp:$("baseTemp").value});render();};
 $("saveManual").onclick=()=>{const all=store.get("manual",{});
- all[new Date().toISOString().slice(0,10)]={spo2:+$("manSpo2").value||null,temp:+$("manTemp").value||null,
+ all[localDate()]={spo2:+$("manSpo2").value||null,temp:+$("manTemp").value||null,
   resp:+$("manResp").value||null,steps:+$("manSteps").value||null,strength:+$("manStrength").value||null,
   vo2:+$("manVo2").value||null,lean:+$("manLean").value||null,
   journal:{alcohol:$("jAlcohol").checked,caffeine:$("jCaffeine").checked,workout:$("jWorkout").checked,
@@ -416,7 +443,7 @@ $("installBtn").onclick=async()=>{if(deferredInstall){deferredInstall.prompt();a
  else alert("iPhone: Safari Share → Add to Home Screen. Android/desktop Chrome: ⋮ → Install app.");};
 if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
 (function init(){const b=store.get("baselines",null);
- if(b){$("age").value=b.age||26;$("weight").value=b.weight||"";$("baseHrv").value=b.baseHrv||"";
+ if(b){$("age").value=clamp(+b.age||26,10,100);$("weight").value=b.weight||"";$("baseHrv").value=b.baseHrv||"";
   $("baseRhr").value=b.baseRhr||"";$("baseResp").value=b.baseResp||"";$("baseTemp").value=b.baseTemp||"";}
  const m=todayManual();
  if(m.spo2)$("manSpo2").value=m.spo2;if(m.temp)$("manTemp").value=m.temp;
