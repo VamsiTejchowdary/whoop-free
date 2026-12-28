@@ -1,10 +1,10 @@
 {
-  "description": "Personal Whoop 4.0 Web Bluetooth prototype \u2014 no subscription, approximations only",
+  "description": "Personal Whoop 4.0 + Fitbit Air Web Bluetooth prototype \u2014 no subscription, approximations only",
   "name": "whoop-free",
   "private": true,
   "scripts": {
-    "build": "node --check app.js && node --check sw.js && node -e \"for(const f of ['index.html','styles.css','app.js','sw.js','manifest.webmanifest','icon-192.png','icon-512.png','supabase/schema.sql','README.md']){require('fs').accessSync(f)};console.log('build ok v2: PWA assets present, JS parses')\"",
+    "build": "node --check app.js && node --check sw.js && node -e \"for(const f of ['index.html','styles.css','app.js','sw.js','manifest.webmanifest','icon.svg','supabase/schema.sql','README.md']){require('fs').accessSync(f)};console.log('build ok v2: PWA assets present, JS parses')\"",
     "dev": "python3 -m http.server 4173"
   },
-  "version": "2.0.0"
+  "version": "2.1.0"
 }
