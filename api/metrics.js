@@ -18,7 +18,7 @@ async function readAll(token,code){const path=`metrics/${hashHex(code)}.json`;co
  if(!r.ok)return[];try{return dec(code,await r.text());}catch{return[];}}
 async function writeAll(token,code,rows){const path=`metrics/${hashHex(code)}.json`;
  const r=await fetch(`${BLOB}/${path}`,{method:"PUT",headers:{authorization:`Bearer ${token}`,"x-api-version":"7",
- "x-content-type":"application/json","x-add-random-suffix":"0","x-allow-overwrite":"1"},body:enc(code,rows)});
+ "x-content-type":"application/json","x-add-random-suffix":"0","x-access":"private","x-allow-overwrite":"1"},body:enc(code,rows)});
  if(!r.ok)throw new Error("blob_put_"+r.status+" "+(await r.text()).slice(0,200));}
 module.exports=async(req,res)=>{res.setHeader("Access-Control-Allow-Origin","*");res.setHeader("Cache-Control","no-store");
  const token=process.env.BLOB_READ_WRITE_TOKEN;
