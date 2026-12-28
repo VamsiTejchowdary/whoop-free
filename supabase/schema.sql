@@ -1,0 +1,65 @@
+-- WhoopFree Supabase schema (optional; app runs on localStorage without this)
+-- Run in Supabase SQL editor, then wire keys in a future sync step.
+-- No secrets belong in this repo.
+
+create table if not exists public.whoop_sessions (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid references auth.users(id) on delete cascade,
+  started_at timestamptz not null,
+  ended_at timestamptz,
+  source text,
+  samples int,
+  avg_bpm int,
+  max_bpm int,
+  resting_hr int,
+  rmssd_ms numeric,
+  strain numeric,
+  recovery int,
+  created_at timestamptz default now()
+);
+
+create table if not exists public.whoop_sleep (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid references auth.users(id) on delete cascade,
+  night date not null,
+  hours_slept numeric not null,
+  hours_needed numeric default 8,
+  score int generated always as (least(100, round(100 * hours_slept / hours_needed))) stored,
+  created_at timestamptz default now(),
+  unique (owner_id, night)
+);
+
+create table if not exists public.whoop_baselines (
+  owner_id uuid primary key references auth.users(id) on delete cascade,
+  age int,
+  baseline_rmssd_ms numeric,
+  baseline_resting_hr int,
+  updated_at timestamptz default now()
+);
+
+-- Raw samples for future historical-drain import (RR/HR time series)
+create table if not exists public.whoop_samples (
+  id bigint generated always as identity primary key,
+  session_id uuid references public.whoop_sessions(id) on delete cascade,
+  ts timestamptz not null,
+  bpm int,
+  rr_ms numeric
+);
+create index if not exists whoop_samples_session_ts on public.whoop_samples(session_id, ts);
+
+alter table public.whoop_sessions enable row level security;
+alter table public.whoop_sleep enable row level security;
+alter table public.whoop_baselines enable row level security;
+alter table public.whoop_samples enable row level security;
+
+create policy "own sessions" on public.whoop_sessions
+  for all using (auth.uid() = owner_id) with check (auth.uid() = owner_id);
+create policy "own sleep" on public.whoop_sleep
+  for all using (auth.uid() = owner_id) with check (auth.uid() = owner_id);
+create policy "own baselines" on public.whoop_baselines
+  for all using (auth.uid() = owner_id) with check (auth.uid() = owner_id);
+create policy "own samples" on public.whoop_samples
+  for all using (exists (select 1 from public.whoop_sessions s
+                          where s.id = session_id and s.owner_id = auth.uid()))
+  with check (exists (select 1 from public.whoop_sessions s
+                      where s.id = session_id and s.owner_id = auth.uid()));
