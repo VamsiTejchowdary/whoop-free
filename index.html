@@ -156,7 +156,7 @@
     <p class="hint">Sync band here (Chrome/Bluefy) → daily metrics push to <b>your Supabase</b> → Muse dashboard + phone read them anywhere. Setup once per device: run <b>supabase/schema.sql</b> in Supabase SQL editor, then paste below. Anon key is public-ish; your long random <b>sync code</b> is the real password (only its SHA-256 hash is stored). Never commit these.</p>
     <label>Supabase URL <input id="cloudUrl" type="url" placeholder="https://YOUR-PROJECT.supabase.co" autocomplete="off"></label>
     <label>Supabase anon key <input id="cloudAnon" type="password" placeholder="eyJ…" autocomplete="off"></label>
-    <label>Sync code (≥16 random chars, same everywhere) <input id="cloudCode" type="password" placeholder="make up a long random code" autocomplete="off"></label>
+    <label>Sync code (≥16 random chars, same everywhere) <input id="cloudCode" type="password" placeholder="enter sync code Buddi gave you" autocomplete="off"></label>
     <div class="actions left">
       <button id="saveCloud" class="primary small">Save cloud settings + sync</button>
       <button id="syncNow" class="ghost small">☁️ Sync now</button>

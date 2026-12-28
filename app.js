@@ -318,10 +318,7 @@ async function sha256hex(text){const buf=await crypto.subtle.digest("SHA-256",ne
 function cloudCfg(){return store.get("cloud",null);}
 function cloudStatus(t){const el=$("cloudStatus");if(el)el.textContent=t;}
 async function cloudConfig(){ // local settings first, else Vercel env via /api/config
- const c=cloudCfg();if(c&&c.url&&c.anonKey&&c.code)return c;
- try{const r=await fetch("/api/config");const j=await r.json();
-  if(j.configured&&c&&c.code)return{url:j.supabaseUrl,anonKey:j.anonKey,code:c.code};}catch{}
- return null;}
+ const c=cloudCfg();if(c&&c.code)return c;return null;}
 async function cloudHeaders(cfg){const hash=await sha256hex(cfg.code);
  return{hash,headers:{apikey:cfg.anonKey,Authorization:"Bearer "+cfg.anonKey,
   "Content-Type":"application/json","x-sync-hash":hash}};}
@@ -341,21 +338,17 @@ function buildDailyRow(hash){const sess=store.get("sessions",[]);
    whoopfree_age:hs.wfAge,sleep_debt:sd?sd.debt:null,need_tonight:sd?sd.needTonight:null},
   updated_at:new Date().toISOString()};}
 async function pushCloud(){const cfg=await cloudConfig();
- if(!cfg){cloudStatus("Cloud not configured — paste Supabase URL + anon key + sync code below (once per device).");return false;}
- try{const{hash,headers}=await cloudHeaders(cfg);const row=buildDailyRow(hash);
-  const r=await fetch(cfg.url.replace(/\/$/,"")+"/rest/v1/daily_metrics?on_conflict=sync_code_hash,metric_date,device",
-   {method:"POST",headers:{...headers,Prefer:"resolution=merge-duplicates,return=minimal"},body:JSON.stringify(row)});
+ if(!cfg){cloudStatus("Cloud: enter your sync code below once — everything else is pre-configured.");return false;}
+ try{const row=buildDailyRow("");delete row.sync_code_hash;
+  const r=await fetch("/api/metrics",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code:cfg.code,metric:row})});
   if(!r.ok)throw new Error("HTTP "+r.status+" "+(await r.text()).slice(0,160));
   cloudStatus("☁️ Synced "+row.metric_date+" ("+row.device+") at "+new Date().toLocaleTimeString()+" — view in Muse dashboard / any device with same sync code.");
-  return true;}catch(e){cloudStatus("☁️ Sync failed: "+e.message+" — check schema.sql ran + URL/anon key/sync code.");return false;}}
+  return true;}catch(e){cloudStatus("☁️ Sync failed: "+e.message);return false;}}
 async function pullCloud(){const cfg=await cloudConfig();
- if(!cfg){cloudStatus("Cloud not configured — paste Supabase URL + anon key + sync code below (once per device).");return;}
- try{const{hash,headers}=await cloudHeaders(cfg);
-  const since=new Date(Date.now()-30*864e5).toISOString().slice(0,10);
-  const r=await fetch(cfg.url.replace(/\/$/,"")+"/rest/v1/daily_metrics?select=*&metric_date=gte."+since+"&order=metric_date.desc",
-   {headers});
+ if(!cfg){cloudStatus("Cloud: enter your sync code below once — everything else is pre-configured.");return;}
+ try{const r=await fetch("/api/metrics?days=30&code="+encodeURIComponent(cfg.code));
   if(!r.ok)throw new Error("HTTP "+r.status+" "+(await r.text()).slice(0,160));
-  const rows=await r.json();store.set("cloudDaily",rows);renderCloud(rows);
+  const rows=(await r.json()).metrics||[];store.set("cloudDaily",rows);renderCloud(rows);
   cloudStatus("☁️ Pulled "+rows.length+" day(s) from cloud (last 30d). Latest: "+(rows[0]?rows[0].metric_date+" recovery "+(rows[0].recovery??"--"):"none yet — save a session/sleep to push first day."));
  }catch(e){cloudStatus("☁️ Pull failed: "+e.message);}}
 function renderCloud(rows){rows=rows||store.get("cloudDaily",[]);const el=$("cloudList");if(!el)return;
@@ -408,7 +401,8 @@ $("exportCsv").onclick=()=>{const rows=[["startedAt","source","avg","max","rhr",
 $("clearBtn").onclick=()=>{if(confirm("Clear saved sessions/sleep/history in this browser?")){
  store.set("sessions",[]);store.set("sleepLogs",[]);store.set("history",[]);histRecords=[];
  renderSessions();render();}};
-$("saveCloud").onclick=async()=>{const url=$("cloudUrl").value.trim(),anonKey=$("cloudAnon").value.trim(),code=$("cloudCode").value.trim();
+$("saveCloud").onclick=async()=>{let url=$("cloudUrl").value.trim(),anonKey=$("cloudAnon").value.trim();const code=$("cloudCode").value.trim();
+ if(!url||!anonKey){try{const j=await(await fetch("/api/config")).json();url=j.supabaseUrl||url;anonKey=j.anonKey||anonKey;$("cloudUrl").value=url;$("cloudAnon").value=anonKey;}catch{}}
  if(code.length<16)return alert("Sync code must be at least 16 random characters — it is the password to your metrics. Same code on every device + Muse dashboard.");
  if(url&&!url.startsWith("https://"))return alert("Supabase URL must start https://");
  store.set("cloud",{url,anonKey,code});cloudStatus("Cloud settings saved in this browser only (never in repo). Pulling…");await pullCloud();await pushCloud();};
@@ -433,4 +427,5 @@ if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(
   ?"Web Bluetooth available ✓ — Chrome + charged, unpaired strap. Install as app for dashboard; sync here."
   :"⚠️ No Web Bluetooth in this browser (iOS Safari). Dashboard/PWA works here; connect Whoop/Fitbit Air in laptop/Android Chrome or iPhone Bluefy.";
  const cc=cloudCfg();if(cc){$("cloudUrl").value=cc.url||"";$("cloudAnon").value=cc.anonKey||"";$("cloudCode").value=cc.code||"";}
+ fetch("/api/config").then(r=>r.json()).then(j=>{if(j.configured){if(!$("cloudUrl").value)$("cloudUrl").value=j.supabaseUrl;if(!$("cloudAnon").value)$("cloudAnon").value=j.anonKey;}}).catch(()=>{});
  renderCloud();renderSessions();render();pullCloud();})();

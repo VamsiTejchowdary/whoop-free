@@ -1,0 +1,4 @@
+
+.sync-code.txt
+.env*
+!.env.example
