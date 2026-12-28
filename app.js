@@ -305,12 +305,64 @@ function saveSession(){if(!session||hrSeries.length<10){session=null;return;}
   calories:Math.round(calories(hrSeries)),zones:zoneMinutes(hrSeries).map(v=>+v.toFixed(1)),
   recovery:recovery(),resp:m.resp||null,temp:m.temp||null,spo2:m.spo2||null};
  const all=store.get("sessions",[]);all.push(rec);store.set("sessions",all.slice(-365));
- session=null;renderSessions();render();}
+ session=null;renderSessions();render();pushCloud();}
 function renderSessions(){const all=store.get("sessions",[]).slice().reverse();
  $("sessions").innerHTML=all.length?all.map(s=>`<div class="session">
   <span><b>${new Date(s.startedAt).toLocaleString()}</b> · ${s.source}</span>
   <span>avg ${s.avg} · max ${s.max} · RHR ${s.rhr??"--"} · HRV ${s.rmssd??"--"}ms · strain ${s.strain??"--"} · ${s.calories??"--"}kcal · recovery ${s.recovery??"--"}</span></div>`).join("")
   :'<p class="hint">No sessions yet. Connect the strap or run Demo mode — a session saves when you disconnect.</p>';}
+
+/* ---- cloud sync (Supabase daily_metrics, sync-code gated) ---- */
+async function sha256hex(text){const buf=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(text));
+ return [...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,"0")).join("");}
+function cloudCfg(){return store.get("cloud",null);}
+function cloudStatus(t){const el=$("cloudStatus");if(el)el.textContent=t;}
+async function cloudConfig(){ // local settings first, else Vercel env via /api/config
+ const c=cloudCfg();if(c&&c.url&&c.anonKey&&c.code)return c;
+ try{const r=await fetch("/api/config");const j=await r.json();
+  if(j.configured&&c&&c.code)return{url:j.supabaseUrl,anonKey:j.anonKey,code:c.code};}catch{}
+ return null;}
+async function cloudHeaders(cfg){const hash=await sha256hex(cfg.code);
+ return{hash,headers:{apikey:cfg.anonKey,Authorization:"Bearer "+cfg.anonKey,
+  "Content-Type":"application/json","x-sync-hash":hash}};}
+function buildDailyRow(hash){const sess=store.get("sessions",[]);
+ const today=new Date().toISOString().slice(0,10);
+ const last=[...sess].reverse().find(x=>!String(x.source||"").startsWith("Demo"));
+ const sd=sleepDetail(),m=todayManual(),hs=healthspan();
+ return{sync_code_hash:hash,metric_date:today,
+  device:(last&&last.deviceType)||deviceType||"whoop",
+  recovery:(last&&last.recovery)??recovery(),hrv_rmssd_ms:(last&&last.rmssd)??(rmssd(rrSeries)?+rmssd(rrSeries).toFixed(1):null),
+  resting_hr:(last&&last.rhr)??restingHR(),strain:(last&&last.strain)??(strainFrom(hrSeries)?+strainFrom(hrSeries).toFixed(1):null),
+  sleep_performance:sd?sd.performance:null,sleep_hours:sd?sd.hours:null,sleep_need:sd?sd.need:null,
+  sleep_stages:sd?sd.stages:null,respiratory_rate:m.resp||null,spo2:m.spo2||null,
+  skin_temp_c:m.temp||null,steps:m.steps||null,journal:m.journal||{},
+  payload:{source:last?last.source:null,avg:last?last.avg:null,max:last?last.max:null,
+   calories:last?last.calories:null,zones:last?last.zones:null,
+   whoopfree_age:hs.wfAge,sleep_debt:sd?sd.debt:null,need_tonight:sd?sd.needTonight:null},
+  updated_at:new Date().toISOString()};}
+async function pushCloud(){const cfg=await cloudConfig();
+ if(!cfg){cloudStatus("Cloud not configured — paste Supabase URL + anon key + sync code below (once per device).");return false;}
+ try{const{hash,headers}=await cloudHeaders(cfg);const row=buildDailyRow(hash);
+  const r=await fetch(cfg.url.replace(/\/$/,"")+"/rest/v1/daily_metrics?on_conflict=sync_code_hash,metric_date,device",
+   {method:"POST",headers:{...headers,Prefer:"resolution=merge-duplicates,return=minimal"},body:JSON.stringify(row)});
+  if(!r.ok)throw new Error("HTTP "+r.status+" "+(await r.text()).slice(0,160));
+  cloudStatus("☁️ Synced "+row.metric_date+" ("+row.device+") at "+new Date().toLocaleTimeString()+" — view in Muse dashboard / any device with same sync code.");
+  return true;}catch(e){cloudStatus("☁️ Sync failed: "+e.message+" — check schema.sql ran + URL/anon key/sync code.");return false;}}
+async function pullCloud(){const cfg=await cloudConfig();
+ if(!cfg){cloudStatus("Cloud not configured — paste Supabase URL + anon key + sync code below (once per device).");return;}
+ try{const{hash,headers}=await cloudHeaders(cfg);
+  const since=new Date(Date.now()-30*864e5).toISOString().slice(0,10);
+  const r=await fetch(cfg.url.replace(/\/$/,"")+"/rest/v1/daily_metrics?select=*&metric_date=gte."+since+"&order=metric_date.desc",
+   {headers});
+  if(!r.ok)throw new Error("HTTP "+r.status+" "+(await r.text()).slice(0,160));
+  const rows=await r.json();store.set("cloudDaily",rows);renderCloud(rows);
+  cloudStatus("☁️ Pulled "+rows.length+" day(s) from cloud (last 30d). Latest: "+(rows[0]?rows[0].metric_date+" recovery "+(rows[0].recovery??"--"):"none yet — save a session/sleep to push first day."));
+ }catch(e){cloudStatus("☁️ Pull failed: "+e.message);}}
+function renderCloud(rows){rows=rows||store.get("cloudDaily",[]);const el=$("cloudList");if(!el)return;
+ el.innerHTML=rows.length?rows.slice(0,14).map(r=>`<div class="session"><span><b>${r.metric_date}</b> · ${r.device}</span>
+  <span>recovery ${r.recovery??"--"} · HRV ${r.hrv_rmssd_ms??"--"}ms · RHR ${r.resting_hr??"--"} · strain ${r.strain??"--"} · sleep ${r.sleep_hours??"--"}h (${r.sleep_performance??"--"}%)</span></div>`).join("")
+  :'<p class="hint">No cloud days yet. Configure below, save a session/sleep/journal, it pushes automatically.</p>';}
+
 /* ---- wiring ---- */
 document.querySelectorAll('input[name="deviceType"]').forEach(r=>r.addEventListener("change",()=>{
  deviceType=r.value;$("connectBtn").textContent="⌁ Connect "+DEVICE_LABELS[deviceType];
@@ -327,7 +379,7 @@ $("saveSleep").onclick=()=>{const hours=+$("sleepHours").value;if(!hours)return 
  let inBed=(wh*60+wm)-(bh*60+bm);if(inBed<=0)inBed+=1440;inBed/=60;
  logs.push({at:new Date().toISOString(),bed:$("bedTime").value,wake:$("wakeTime").value,
   hours,need:+$("sleepNeed").value||8,awakeMin:+$("awakeMin").value||0,inBed:+inBed.toFixed(2)});
- store.set("sleepLogs",logs.slice(-365));store.set("sleep",{hours,need:+$("sleepNeed").value||8});render();};
+ store.set("sleepLogs",logs.slice(-365));store.set("sleep",{hours,need:+$("sleepNeed").value||8});render();pushCloud();};
 $("saveBase").onclick=()=>{store.set("baselines",{age:$("age").value,weight:$("weight").value,
  baseHrv:$("baseHrv").value,baseRhr:$("baseRhr").value,baseResp:$("baseResp").value,baseTemp:$("baseTemp").value});render();};
 $("saveManual").onclick=()=>{const all=store.get("manual",{});
@@ -336,7 +388,7 @@ $("saveManual").onclick=()=>{const all=store.get("manual",{});
   vo2:+$("manVo2").value||null,lean:+$("manLean").value||null,
   journal:{alcohol:$("jAlcohol").checked,caffeine:$("jCaffeine").checked,workout:$("jWorkout").checked,
    ill:$("jIll").checked,lateMeal:$("jLateMeal").checked}};
- store.set("manual",all);render();alert("Saved today ✓ Recovery/Healthspan updated.");};
+ store.set("manual",all);render();pushCloud();alert("Saved today ✓ Recovery/Healthspan updated.");};
 $("workoutStart").onclick=()=>{workoutStartIdx=hrSeries.length;
  $("workoutStart").disabled=true;$("workoutEnd").disabled=false;
  $("workoutDetail").textContent="Workout recording… stay connected, End when done.";};
@@ -356,6 +408,14 @@ $("exportCsv").onclick=()=>{const rows=[["startedAt","source","avg","max","rhr",
 $("clearBtn").onclick=()=>{if(confirm("Clear saved sessions/sleep/history in this browser?")){
  store.set("sessions",[]);store.set("sleepLogs",[]);store.set("history",[]);histRecords=[];
  renderSessions();render();}};
+$("saveCloud").onclick=async()=>{const url=$("cloudUrl").value.trim(),anonKey=$("cloudAnon").value.trim(),code=$("cloudCode").value.trim();
+ if(code.length<16)return alert("Sync code must be at least 16 random characters — it is the password to your metrics. Same code on every device + Muse dashboard.");
+ if(url&&!url.startsWith("https://"))return alert("Supabase URL must start https://");
+ store.set("cloud",{url,anonKey,code});cloudStatus("Cloud settings saved in this browser only (never in repo). Pulling…");await pullCloud();await pushCloud();};
+$("syncNow").onclick=async()=>{await pushCloud();await pullCloud();};
+$("clearCloud").onclick=()=>{store.set("cloud",null);store.set("cloudDaily",[]);
+ $("cloudUrl").value="";$("cloudAnon").value="";$("cloudCode").value="";renderCloud([]);
+ cloudStatus("Cloud settings cleared from this browser.");};
 let deferredInstall=null;
 window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferredInstall=e;$("installBtn").hidden=false;});
 $("installBtn").onclick=async()=>{if(deferredInstall){deferredInstall.prompt();await deferredInstall.userChoice;}
@@ -372,4 +432,5 @@ if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(
  $("supportHint").textContent=navigator.bluetooth
   ?"Web Bluetooth available ✓ — Chrome + charged, unpaired strap. Install as app for dashboard; sync here."
   :"⚠️ No Web Bluetooth in this browser (iOS Safari). Dashboard/PWA works here; connect Whoop/Fitbit Air in laptop/Android Chrome or iPhone Bluefy.";
- renderSessions();render();})();
+ const cc=cloudCfg();if(cc){$("cloudUrl").value=cc.url||"";$("cloudAnon").value=cc.anonKey||"";$("cloudCode").value=cc.code||"";}
+ renderCloud();renderSessions();render();pullCloud();})();

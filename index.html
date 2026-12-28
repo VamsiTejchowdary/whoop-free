@@ -151,11 +151,26 @@
     <pre id="packetLog" class="log">No custom packets yet. Connect, then “Sync history”. Historical records (HR/RR/accel/temp) appear here and merge into trends. SpO₂/resp raw fields are logged, not converted — no verified calibration, so no fake %.</pre>
   </section>
 
+  <section class="card" id="cloudCard">
+    <h2>☁️ Cloud sync — view in Muse app, no laptop</h2>
+    <p class="hint">Sync band here (Chrome/Bluefy) → daily metrics push to <b>your Supabase</b> → Muse dashboard + phone read them anywhere. Setup once per device: run <b>supabase/schema.sql</b> in Supabase SQL editor, then paste below. Anon key is public-ish; your long random <b>sync code</b> is the real password (only its SHA-256 hash is stored). Never commit these.</p>
+    <label>Supabase URL <input id="cloudUrl" type="url" placeholder="https://YOUR-PROJECT.supabase.co" autocomplete="off"></label>
+    <label>Supabase anon key <input id="cloudAnon" type="password" placeholder="eyJ…" autocomplete="off"></label>
+    <label>Sync code (≥16 random chars, same everywhere) <input id="cloudCode" type="password" placeholder="make up a long random code" autocomplete="off"></label>
+    <div class="actions left">
+      <button id="saveCloud" class="primary small">Save cloud settings + sync</button>
+      <button id="syncNow" class="ghost small">☁️ Sync now</button>
+      <button id="clearCloud" class="ghost small">Clear</button>
+    </div>
+    <p class="hint" id="cloudStatus">Cloud not configured yet.</p>
+    <div id="cloudList"></div>
+  </section>
+
   <section class="card steps">
     <h2>📱 Make it an app</h2>
     <ol>
       <li><b>Installable PWA (now):</b> Android/desktop Chrome → Install button / ⋮ → Install app. iPhone: Safari → Share → <b>Add to Home Screen</b>. Dashboard, logs and trends work offline on the phone.</li>
-      <li><b>Honest limit:</b> iOS Safari has <b>no Web Bluetooth</b>, so the phone PWA cannot talk to the strap. Sync live/history in laptop/Android Chrome, view/log on phone. Data is per-browser until Supabase sync is wired.</li>
+      <li><b>Honest limit:</b> iOS Safari has <b>no Web Bluetooth</b>, so the phone PWA cannot talk to the strap. Sync live/history in laptop/Android Chrome, view/log on phone. Cloud sync (card above) shares daily metrics to Muse dashboard/phone.</li>
       <li><b>Native iOS app (next step, not bought):</b> Capacitor / React Native + BLE plugin (CoreBluetooth) can reuse this UI and protocol code; needs Apple Developer Program $99/yr for App Store / long-lived device installs. Documented in README.</li>
     </ol>
     <h2>🔌 Connect checklist</h2>
@@ -169,6 +184,6 @@
     <p class="hint">Official Recovery/Strain/Sleep/Healthspan are server-side proprietary models. This app approximates them from raw data and labels every input. Not medical advice.</p>
   </section>
 </main>
-<footer>WhoopFree is a free, unmonetized personal prototype. Not affiliated with WHOOP, Inc. or Google/Fitbit. Data stays in your browser until you wire Supabase.</footer>
+<footer>WhoopFree is a free, unmonetized personal prototype. Not affiliated with WHOOP, Inc. or Google/Fitbit. Daily metrics sync to your Supabase when cloud settings are saved; raw sessions stay in browser.</footer>
 <script src="app.js"></script>
 </body></html>

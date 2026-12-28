@@ -184,3 +184,39 @@ client credentials, consent flow). Future step only — **not implemented,
 no keys in repo**. Until then log sleep/steps manually; no fake data.
 Community references: AyushSagar16/fitbit-air, raphaelhauser/fitbit-air-mac.
 Personal-use, unmonetized; not affiliated with Google/Fitbit or WHOOP, Inc.
+
+
+## Cloud sync (v2.2) — view metrics in Muse app without laptop
+
+Flow: sync strap in Chrome/Bluefy → app pushes **daily metrics** to your Supabase
+`daily_metrics` → Muse dashboard / phone PWA pull last 30 days. Raw sessions stay local.
+
+### User setup (once)
+1. Supabase dashboard → SQL Editor → run `supabase/schema.sql` (creates
+   `daily_metrics` + sync-code RLS; safe to re-run).
+2. Supabase → Settings → API: copy **Project URL** + **anon key**.
+3. Open https://whoop-free.vercel.app → **Cloud sync** card → paste URL + anon key +
+   invent a **sync code ≥16 random chars** (same code on every device + Muse
+   dashboard; treat it like a password, never commit/share it) → Save.
+4. Save a session (disconnect strap), sleep log, or journal — it auto-pushes.
+   **Sync now** pushes/pulls manually. On phone/Muse, same sync code reads it.
+
+Alternative server config: set Vercel env `SUPABASE_URL`, `SUPABASE_ANON_KEY`
+(browser config via `/api/config`) and `SUPABASE_SERVICE_ROLE_KEY` (server-only,
+for `/api/metrics`). Then devices only need the sync code. Env names only in repo.
+
+Security: anon key is public-ish. Rows are gated by RLS on
+`sync_code_hash = sha256(sync code)` sent as `x-sync-hash` header — anon key
+alone reveals nothing. Table holds only daily metrics, no raw identity.
+
+### Muse dashboard endpoint contract
+`GET https://whoop-free.vercel.app/api/metrics?code=<sync-code>&days=30`
+- Requires Vercel env `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` (or anon key);
+  returns `501 cloud_not_configured` until set. `code` min 12 chars (use ≥16).
+- Response: `{days, count, latest, metrics[]}` newest first. Each metric:
+  `metric_date, device (whoop|fitbit-air|any), recovery, hrv_rmssd_ms,
+  resting_hr, strain, sleep_performance, sleep_hours, sleep_need, sleep_stages,
+  respiratory_rate, spo2, skin_temp_c, steps, journal, payload, updated_at`.
+- Direct Supabase REST alternative: `GET {SUPABASE_URL}/rest/v1/daily_metrics?select=*&order=metric_date.desc`
+  with headers `apikey: <anon>`, `Authorization: Bearer <anon>`,
+  `x-sync-hash: sha256(sync code)`.

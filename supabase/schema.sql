@@ -88,3 +88,30 @@ create policy "own daily" on public.whoop_daily
   for all using (auth.uid() = owner_id) with check (auth.uid() = owner_id);
 create policy "own history" on public.whoop_history_records
   for all using (auth.uid() = owner_id) with check (auth.uid() = owner_id);
+
+-- v3 cloud sync: daily_metrics gated by secret sync-code hash (personal single-user)
+-- Browser uses anon key (public-ish) + header x-sync-hash = sha256(sync code).
+-- RLS only allows rows whose sync_code_hash matches that header, so knowing the
+-- anon key alone reveals nothing; you also need the long random sync code.
+-- Keep sync code >=16 random chars, same on every device, never commit it.
+create table if not exists public.daily_metrics (
+  sync_code_hash text not null check (length(sync_code_hash) = 64),
+  metric_date date not null,
+  device text not null default 'whoop',
+  recovery int, hrv_rmssd_ms numeric, resting_hr int, strain numeric,
+  sleep_performance int, sleep_hours numeric, sleep_need numeric,
+  sleep_stages jsonb, respiratory_rate numeric, spo2 numeric,
+  skin_temp_c numeric, steps int, journal jsonb default '{}'::jsonb,
+  payload jsonb default '{}'::jsonb,
+  updated_at timestamptz default now(),
+  primary key (sync_code_hash, metric_date, device)
+);
+create index if not exists daily_metrics_date_idx on public.daily_metrics (sync_code_hash, metric_date desc);
+alter table public.daily_metrics enable row level security;
+drop policy if exists "sync code read" on public.daily_metrics;
+drop policy if exists "sync code write" on public.daily_metrics;
+create policy "sync code read" on public.daily_metrics for select
+  using (sync_code_hash = coalesce(current_setting('request.headers', true)::json ->> 'x-sync-hash', ''));
+create policy "sync code write" on public.daily_metrics for all
+  using (sync_code_hash = coalesce(current_setting('request.headers', true)::json ->> 'x-sync-hash', ''))
+  with check (sync_code_hash = coalesce(current_setting('request.headers', true)::json ->> 'x-sync-hash', ''));
